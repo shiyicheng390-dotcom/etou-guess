@@ -66,6 +66,15 @@ function candidateWords(room){
   }
   return packById(room.packId).cards.map(c=>c.word);
 }
+function previewWords(room){ /* 大厅预览必须稳定，轮询不能每次洗牌导致页面自己刷新 */
+  if(room.useCustom){
+    const custom=room.customWords.map(c=>c.word);
+    if(custom.length>=12) return custom.slice(0,24);
+    const fill=packById(room.packId).cards.map(c=>c.word).filter(w=>!custom.includes(w)).slice(0,12-custom.length);
+    return [...custom,...fill];
+  }
+  return packById(room.packId).cards.map(c=>c.word);
+}
 
 /* ---------- 唤醒桥 ---------- */
 function wakePayload(room, ev){
@@ -161,7 +170,7 @@ function publicState(room, me, light=false, sinceMessageId=0){
     turnQuestion:room.turnQuestion?{id:room.turnQuestion.id,askerId:room.turnQuestion.askerId,
       askerNickname:(room.players.find(p=>p.id===room.turnQuestion.askerId)||{}).nickname||null,
       text:room.turnQuestion.text, answers:room.turnQuestion.answers}:null,
-    candidates:{ words: room.status==='lobby'||room.status==='roundEnd' ? candidateWords(room) : room.candidates },
+    candidates:{ words: room.status==='lobby'||room.status==='roundEnd' ? previewWords(room) : room.candidates },
     customWords:room.customWords, customCount:room.customWords.length,
     me: me?{ id:me.id, nickname:me.nickname, isHost:me.id===room.hostId, excluded:me.excluded,
       wakeEnabled:me.wakeEnabled, hasWakeWebhook:!!me.webhookUrl, hasWakeWebhookToken:!!me.webhookToken }:null,
@@ -416,7 +425,7 @@ function renderHome(){
   +'<p>房间码 <input id="code" inputmode="numeric" maxlength="4" value="'+esc(new URLSearchParams(location.search).get('room')||(sv?sv.code:''))+'" placeholder="4 位码"> <button class="ghost" onclick="joinRoom()">加入房间</button></p></div>';
 }
 const KEEP=['chat','q','custom','wakeUrl','wakeToken','nick','code','guess','pack','pack2'];
-let lastRenderKey='';
+let lastRenderKey='', customOpen=false;
 function stateKey(){ return S?JSON.stringify([S.status,S.round,S.currentPlayerId,S.turnQuestion,S.players,S.messages,S.candidates,S.customWords,S.packId,S.useCustom,S.me]):'home'+selPack; }
 function keepInputs(){ const v={}; let focus=null;
   for(const id of KEEP){ const el=$(id); if(el&&el.value) v[id]=el.value; }
@@ -426,9 +435,14 @@ function keepInputs(){ const v={}; let focus=null;
 function restoreInputs(k){ for(const id in k.v){ const el=$(id); if(el) el.value=k.v[id]; }
   if(k.focus){ const el=$(k.focus.id); if(el){ el.focus();
     try{ el.setSelectionRange(k.focus.start,k.focus.end); }catch(e){} } } }
+let lastUrgentKey='';
 function render(force){
   const key=stateKey();
   if(!force&&key===lastRenderKey) return; /* 状态没变不重绘，下拉/输入不被打断 */
+  const urgent=S?JSON.stringify([S.status,S.currentPlayerId,S.turnQuestion]):'';
+  const typing=document.activeElement&&['custom','chat','q'].includes(document.activeElement.id);
+  if(!force&&typing&&urgent===lastUrgentKey) return; /* 输入时非紧急变化不重绘，展开和内容不被冲掉 */
+  lastUrgentKey=urgent;
   lastRenderKey=key;
   const keep=keepInputs();
   if(!S){ renderHome(); restoreInputs(keep); return; }
@@ -453,9 +467,10 @@ function render(force){
       +'<p><button class="ghost" onclick="act(\\'setready\\',{})">准备 / 取消准备</button>'
       +(isHost?' <button onclick="act(\\'startround\\',{})">'+(S.status==='roundEnd'?'再来一轮':'开始游戏')+'</button>':' 等房主开局…')+'</p></div>';
   }
-  h+='<div class="card"><b>✏️ 自定义词库</b> <span class="small">已加 '+S.customCount+' 个，12 个纯自定义，不足从卡包补齐；房主勾选「用自定义词库」后下一轮生效</span>'
+  h+='<div class="card"><details '+(customOpen?'open':'')+' ontoggle="customOpen=this.open"><summary><b>✏️ 自定义词库</b> <span class="small">已加 '+S.customCount+' 个，点开加词</span></summary>'
+    +'<p class="small">12 个纯自定义，不足从卡包补齐；房主勾选「用自定义词库」后下一轮生效</p>'
     +'<div class="board">'+S.customWords.map(c=>'<span class="word">'+esc(c.word)+' <span class="small">('+esc(c.addedBy)+')</span> <a href="#" onclick="act(\\'deletecustomword\\',{word:\\''+esc(c.word)+'\\'});return false">✕</a></span>').join('')+'</div>'
-    +'<p><textarea id="custom" rows="2" cols="36" placeholder="粘贴词，空格/逗号/换行分隔"></textarea><button onclick="addCustom()">加词</button></p></div>';
+    +'<p><textarea id="custom" rows="2" cols="36" placeholder="粘贴词，空格/逗号/换行分隔"></textarea><button onclick="addCustom()">加词</button></p></details></div>';
   if(S.status==='playing'){
     const seen=new Set(S.players.filter(p=>me&&p.id!==me.id&&p.card).map(p=>p.card));
     const excluded=new Set(me?me.excluded:[]);
