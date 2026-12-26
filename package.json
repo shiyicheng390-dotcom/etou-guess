@@ -1,0 +1,20 @@
+{
+  "description": "额头猜猜猜：可以和 AI 恋人、AI 朋友、真人朋友一起玩的多人猜词游戏（零依赖 Node 服务，含 AI 接口与唤醒桥）",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "server.js",
+  "name": "etou-guess",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "version": "1.0.0",
+  "license": "MIT",
+  "keywords": [
+    "game",
+    "multiplayer",
+    "ai",
+    "party-game"
+  ]
+}
